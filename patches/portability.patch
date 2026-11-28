@@ -416,18 +416,19 @@ index 8e34b98..62d6561 100644
      const auto& value = paramValues[paramId];
  
 diff --git a/synth/source/synths/PsynLoader.cpp b/synth/source/synths/PsynLoader.cpp
-index fa2d50b..3bc0c46 100644
+index fa2d50b..b5587e5 100644
 --- a/synth/source/synths/PsynLoader.cpp
 +++ b/synth/source/synths/PsynLoader.cpp
-@@ -14,6 +14,7 @@
+@@ -14,6 +14,8 @@
  #include <cctype>
  #include <cmath>
  #include <cstring>
++#include <cstdio>
 +#include <cstdlib>
  #include <deque>
  #include <string>
  #include <vector>
-@@ -1910,6 +1911,8 @@ std::unique_ptr<InstrumentType> PsynLoader::createFallbackSynth()
+@@ -1910,6 +1912,8 @@ std::unique_ptr<InstrumentType> PsynLoader::createFallbackSynth()
      });
  }
  
@@ -436,72 +437,17 @@ index fa2d50b..3bc0c46 100644
  void PsynLoader::scanAndRegister(FileSystem& synthsFs,
                                   InstrumentTypeRegistry& registry,
                                   const Synth::Allocator& largeBuffersAlloc,
-@@ -1917,6 +1920,71 @@ void PsynLoader::scanAndRegister(FileSystem& synthsFs,
+@@ -1917,6 +1921,16 @@ void PsynLoader::scanAndRegister(FileSystem& synthsFs,
  {
      s_synthsFs = &synthsFs;
  
 +#ifdef TRACKER_LINUX
-+    // host build: native open-source engines compiled into the binary (CHIP, etc.).
-+    // .psyn plugins remain ARM Thumb-2 and are skipped.
-+    s_synthsFs = &synthsFs;
-+    int hostNextDynamicId = 100;
-+    if (!s_arena.isInitialized())
-+    {
-+        void* poolMem = std::malloc(kArenaSize);
-+        if (poolMem != nullptr)
-+            s_arena.init(poolMem, kArenaSize);
-+    }
-+
-+    PsynHeader hdr{};
-+    hdr.magic = PSYN_MAGIC;
-+    hdr.api_version = PSYN_API_VERSION;
-+    hdr.flags = 0;
-+    hdr.type_id_wave = 0;
-+    hdr.type_id_play_tracker = static_cast<uint16_t>(polysynth::InstrumentTypeId::kChiptuneSynth);
-+    std::strncpy(hdr.code_name, "CHIP", sizeof(hdr.code_name) - 1);
-+    std::strncpy(hdr.display_name, "Chiptune", sizeof(hdr.display_name) - 1);
-+    std::strncpy(hdr.patch_folder, "CHIP", sizeof(hdr.patch_folder) - 1);
-+    hdr.default_voices = 4;
-+    hdr.max_voices = 8;
-+    hdr.output_channels = 2;
-+    hdr.renders_aux_sends = 0;
-+
-+    int pluginIdx = static_cast<int>(s_pluginCount++);
-+    s_plugins.emplace_back();
-+    auto& rec = s_plugins[pluginIdx];
-+    rec.valid = true;
-+    rec.hasSampleSlots = false;
-+    rec.supportsIdleSleep = true;
-+    rec.hasVoiceTickIdle = false;
-+    rec.hasRandomizePatch = false;
-+    rec.index = pluginIdx;
-+    rec.typeId = hdr.type_id_play_tracker;
-+    if (rec.typeId <= 0)
-+    {
-+        while (registry.getInstrumentType(hostNextDynamicId) != nullptr && hostNextDynamicId < 999)
-+            ++hostNextDynamicId;
-+        rec.typeId = hostNextDynamicId++;
-+    }
-+    rec.header = hdr;
-+    {
-+        ScopedPluginContext pluginScope(&rec);
-+        rec.pluginApi = psyn_plugin_entry(&s_hostApi);
-+    }
-+
-+    if (rec.pluginApi != nullptr)
-+    {
-+        registry.addInstrumentType(rec.typeId, createPsynInstrumentType(pluginIdx));
-+
-+        SynthEngineDescriptor desc{};
-+        desc.typeId = rec.typeId;
-+        desc.codeName = rec.header.code_name;
-+        desc.displayName = rec.header.display_name;
-+        desc.patchFolder = rec.header.patch_folder;
-+        desc.defaultVoices = rec.header.default_voices > 0 ? rec.header.default_voices : 4;
-+        desc.maxVoices = rec.header.max_voices > 0 ? rec.header.max_voices : 8;
-+        desc.createInstrumentType = nullptr;
-+        registerSynthEngine(desc);
-+    }
++    // host build: .psyn plugins are ARM Thumb-2 relocatable images; the registry
++    // stays empty (silent fallback synths) until Phase 5 registers open engines
++    // natively.
++    (void)registry;
++    (void)largeBuffersAlloc;
++    (void)isWaveDevice;
 +    return;
 +#endif
 +

@@ -20,7 +20,7 @@ renderer was visually compared with chipemu running official firmware.
 | Display | CPU FT812 display-list renderer + X11 window |
 | Input | Mini buttons mapped to keyboard; held/repeat events supported |
 | Audio output | Firmware 128-frame blocks to `aplay` / ALSA |
-| Audio input | Not connected yet; recording from a host input is still pending |
+| Audio input | Host capture via `arecord` → `updateInputAudioBuffers` (capture device dependent) |
 | Snapshots | Working — **Shift+F12** writes `SD/System/Snapshots/Snapshot_*.bmp` via the firmware's own path |
 | `.psyn` / `.ptfx` | Deliberately skipped; they are ARM Thumb-2 binaries |
 
@@ -82,7 +82,7 @@ this is how these findings were established.
 
 ## Remaining work
 
-1. Connect host audio input for sample recording.
+1. Verify audio input capture on a machine with a working capture device.
 2. Harden file/project workflow parity with targeted tests.
 3. Polish less-used renderer paths (ROM-font approximation, JPEG art, snapshots).
 

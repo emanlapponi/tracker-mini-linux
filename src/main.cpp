@@ -13,6 +13,7 @@
 
 #include "fs.h"
 #include "audio.h"
+#include "audio_input.h"
 #include "platform.h"
 #include "platform_math.h"
 #include "SdPaths.h"
@@ -435,6 +436,10 @@ int main(int argc, char** argv)
     if (!audio.start())
         fprintf(stderr, "[audio] output disabled; install/configure aplay for playback\n");
 
+    HostAudioInput audioInput(trackerInstance);
+    if (!audioInput.start())
+        fprintf(stderr, "[audio_in] input disabled; install/configure arecord for capture\n");
+
     printf("[linux] boot reached update loop\n");
 
     const int ticks = argc > 2 ? atoi(argv[2]) : 0;
@@ -457,6 +462,7 @@ int main(int argc, char** argv)
     }
 
     audio.stop();
+    audioInput.stop();
 
     if (shotPath != nullptr)
     {

@@ -58,7 +58,7 @@ SYNTH_CPP := $(shell find $(SRC)/synth/source $(SRC)/synth/config -name '*.cpp' 
 SYNTH_CC := $(wildcard $(SRC)/util/3rdparty/fmt/*.cc)
 SYNTH_C_ALL := $(wildcard $(SRC)/util/3rdparty/nanopb/*.c) \
 	$(shell find $(SRC)/synth/source -name '*.c' 2>/dev/null)
-LOCAL := src/main.cpp src/fs.cpp src/eve.cpp src/audio.cpp
+LOCAL := src/main.cpp src/fs.cpp src/eve.cpp src/audio.cpp src/audio_input.cpp
 
 OBJS := $(CORE_CPP:$(SRC)/%.cpp=$(OBJ)/%.o) $(CORE_C_ALL:$(SRC)/%.c=$(OBJ)/%.o) \
 	$(SYNTH_CPP:$(SRC)/%.cpp=$(OBJ)/%.o) $(SYNTH_CC:$(SRC)/%.cc=$(OBJ)/%.o) \
