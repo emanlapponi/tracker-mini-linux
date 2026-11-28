@@ -60,7 +60,7 @@ Repository: `~/github.com/emanlapponi/tracker-mini-linux` (pushed to GitHub).
 ### Stock-demo silence on tracker-ce (not a port bug)
 - `core/AudioEngine/mtAudioNoteOnHandle.cpp` contains Polyend's own stub: `status = 1; // playMemPtr->play(instr_idx,note);` — sample note triggering is commented out identically on `main` and `feature/bus`.
 - The audio graph, mixer, buses, routing and transport all run natively — the port's audio path is proven.
-- Synth-engine audio additionally needs native engines (Phase 5); proprietary `.psyn` remain intentionally ignored.
+- Synth-engine audio: native CHIP + SIDECHAIN engines registered at boot (typeId 8/9) via dlopen'd shared libraries. Synth patches produce audible audio. Proprietary `.psyn` remain ignored.
 
 ### feature/bus routing observation
 - `synth_PolySynth.cpp:215`: `routes[partIdx].sources[kBusInput]` reads input-sources as destination bits, so `addToBusInput` never fires — relevant to the bus feature development, unrelated to the port.
@@ -120,7 +120,7 @@ All changes are `#if defined(__arm__)`-preserving — firmware builds are byte-f
 
 1. **Host audio input for sample recording** — connect a host capture device to the firmware's recording path. Independent of the sample playback stub. Testable: record a sample via the Sample Rec screen, verify it plays back.
 
-2. **Native CHIP engine registration (Phase 5)** — compile `synth-plugin-sdk/engines/chip.cpp` + psyn bridge into the host binary, register via the `TRACKER_LINUX` gate in `PsynLoader::scanAndRegister`. Gives audible synth patches for testing synth-feature development. Proprietary `.psyn` remain ignored.
+2. **Native synth audio testing** — assign CHIP/SIDECHAIN instruments in the Synth editor, verify audible output. Proprietary `.psyn` remain ignored.
 
 3. **Renderer polish** — subpixel text positioning (quarter-px → weighted two-column bleed), JPEG cover art on the project screen, snapshot BMP header fix (the 6400-byte trailing overrun matches hardware but should be cleaned), ROM-font fidelity (extract real BT81x ROM metric blocks + sheets instead of aliasing to the 12px sheet).
 
@@ -202,7 +202,7 @@ Repository: `~/github.com/emanlapponi/tracker-mini-linux` (pushed to GitHub).
 ### Stock-demo silence on tracker-ce (not a port bug)
 - `core/AudioEngine/mtAudioNoteOnHandle.cpp` contains Polyend's own stub: `status = 1; // playMemPtr->play(instr_idx,note);` — sample note triggering is commented out identically on `main` and `feature/bus`.
 - The audio graph, mixer, buses, routing and transport all run natively — the port's audio path is proven.
-- Synth-engine audio additionally needs native engines (Phase 5); proprietary `.psyn` remain intentionally ignored.
+- Synth-engine audio: native CHIP + SIDECHAIN engines registered at boot (typeId 8/9) via dlopen'd shared libraries. Synth patches produce audible audio. Proprietary `.psyn` remain ignored.
 
 ### feature/bus routing observation
 - `synth_PolySynth.cpp:215`: `routes[partIdx].sources[kBusInput]` reads input-sources as destination bits, so `addToBusInput` never fires — relevant to the bus feature development, unrelated to the port.
@@ -262,7 +262,7 @@ All changes are `#if defined(__arm__)`-preserving — firmware builds are byte-f
 
 1. **Host audio input for sample recording** — connect a host capture device to the firmware's recording path. Independent of the sample playback stub. Testable: record a sample via the Sample Rec screen, verify it plays back.
 
-2. **Native CHIP engine registration (Phase 5)** — compile `synth-plugin-sdk/engines/chip.cpp` + psyn bridge into the host binary, register via the `TRACKER_LINUX` gate in `PsynLoader::scanAndRegister`. Gives audible synth patches for testing synth-feature development. Proprietary `.psyn` remain ignored.
+2. **Native synth audio testing** — assign CHIP/SIDECHAIN instruments in the Synth editor, verify audible output. Proprietary `.psyn` remain ignored.
 
 3. **Renderer polish** — subpixel text positioning (quarter-px → weighted two-column bleed), JPEG cover art on the project screen, snapshot BMP header fix (the 6400-byte trailing overrun matches hardware but should be cleaned), ROM-font fidelity (extract real BT81x ROM metric blocks + sheets instead of aliasing to the 12px sheet).
 
