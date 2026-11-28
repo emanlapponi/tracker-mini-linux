@@ -66,7 +66,7 @@ OBJS := $(CORE_CPP:$(SRC)/%.cpp=$(OBJ)/%.o) $(CORE_C_ALL:$(SRC)/%.c=$(OBJ)/%.o) 
 DEPS := $(OBJS:.o=.d)
 
 .PHONY: all run clean prepare
-all: prepare $(BIN)
+all: prepare $(BIN) build/libchip.so build/libsidechain.so
 
 $(SRC):
 	git -C $(CE) worktree prune
@@ -132,3 +132,17 @@ test-eve: $(OBJ)/linux/test_eve.o $(OBJ)/linux/eve.o $(OBJ)/core/libs/NewDisplay
 	@mkdir -p $(dir $(BIN))
 	$(CXX) $(ABI) $^ $(LDLIBS) -o $(BUILD)/test-eve
 	./$(BUILD)/test-eve /tmp/eve-test.bmp
+
+# native CHIP engine shared library (loaded via dlopen by PsynLoader)
+build/libchip.so: src/psyn_native_chip.cpp
+	@mkdir -p build
+	g++ -m32 -std=gnu++20 -fno-rtti -fno-exceptions -include cstdint -g -O0 -shared -fPIC \
+	  -Isrc -Isrc-ce/synth/include -Isrc-ce/synth-plugin-sdk/include -Isrc-ce/util/include -Isrc-ce/util/3rdparty \
+	  src/psyn_native_chip.cpp -o build/libchip.so 2>&1 | grep -v "warning:" || true
+
+# native SIDECHAIN engine shared library (loaded via dlopen by PsynLoader)
+build/libsidechain.so: src/psyn_native_sidechain.cpp
+	@mkdir -p build
+	g++ -m32 -std=gnu++20 -fno-rtti -fno-exceptions -include cstdint -g -O0 -shared -fPIC \
+	  -Isrc -Isrc-ce/synth/include -Isrc-ce/synth-plugin-sdk/include -Isrc-ce/util/include -Isrc-ce/util/3rdparty \
+	  src/psyn_native_sidechain.cpp -o build/libsidechain.so 2>&1 | grep -v "warning:" || true

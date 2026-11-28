@@ -93,6 +93,26 @@ index 7280d43..5f17ec0 100644
  }
  
  bool PtfxManager::reloadActivePlugin(mtEffectModular& modularEffect)
+diff --git a/core/interface/configEditor/configMenu.h b/core/interface/configEditor/configMenu.h
+index 8034e03..1355254 100644
+--- a/core/interface/configEditor/configMenu.h
++++ b/core/interface/configEditor/configMenu.h
+@@ -61,9 +61,12 @@ class cMenuGroup : public cMenuBase
+     uint8_t addChild(hMenuItem child, const char* name)
+     {
+         uint8_t nextSlot = static_cast<uint8_t>(childs.size());
+-        childs.push_back(child);
+-        childsNames.push_back(const_cast<char*>(name));
+-        childsValues.push_back(nullptr);
++        if (childs.data() != nullptr)
++            childs.push_back(child);
++        if (childsNames.data() != nullptr)
++            childsNames.push_back(const_cast<char*>(name));
++        if (childsValues.data() != nullptr)
++            childsValues.push_back(nullptr);
+         return nextSlot;
+     }
+ 
 diff --git a/core/interface/sampleImporter/sampleImporter.h b/core/interface/sampleImporter/sampleImporter.h
 index 65e95b8..83b976e 100644
 --- a/core/interface/sampleImporter/sampleImporter.h
@@ -295,6 +315,38 @@ index f2d3493..87648a8 100644
  }
  
  // // computes sum += ((a[15:0] * b[31:16]) + (a[31:16] * b[15:0]))
+diff --git a/core/libs/ElapsedMillis/elapsedMillis.h b/core/libs/ElapsedMillis/elapsedMillis.h
+index a769e78..dfcb8b7 100644
+--- a/core/libs/ElapsedMillis/elapsedMillis.h
++++ b/core/libs/ElapsedMillis/elapsedMillis.h
+@@ -61,8 +61,11 @@ class elapsedMillis
+         else
+         {
+             ms = 0;
+-            uninitializedObjects.push_back(this);
+-            startValue.push_back(val);
++            if (uninitializedObjects.data() != nullptr)
++            {
++                uninitializedObjects.push_back(this);
++                startValue.push_back(val);
++            }
+         }
+     }
+     elapsedMillis(const elapsedMillis& orig) { ms = orig.ms; }
+@@ -298,8 +301,11 @@ class elapsedMillisAudio
+         else
+         {
+             ms = 0;
+-            uninitializedObjects.push_back(this);
+-            startValue.push_back(val);
++            if (uninitializedObjects.data() != nullptr)
++            {
++                uninitializedObjects.push_back(this);
++                startValue.push_back(val);
++            }
+         }
+     }
+     elapsedMillisAudio(const elapsedMillisAudio& orig) { ms = orig.ms; }
 diff --git a/core/libs/NewDisplay/arrangement.cpp b/core/libs/NewDisplay/arrangement.cpp
 index 9b58d24..3722f47 100644
 --- a/core/libs/NewDisplay/arrangement.cpp
@@ -416,19 +468,20 @@ index 8e34b98..62d6561 100644
      const auto& value = paramValues[paramId];
  
 diff --git a/synth/source/synths/PsynLoader.cpp b/synth/source/synths/PsynLoader.cpp
-index fa2d50b..b5587e5 100644
+index fa2d50b..b399b8b 100644
 --- a/synth/source/synths/PsynLoader.cpp
 +++ b/synth/source/synths/PsynLoader.cpp
-@@ -14,6 +14,8 @@
+@@ -14,6 +14,9 @@
  #include <cctype>
  #include <cmath>
  #include <cstring>
++#include <dlfcn.h>
 +#include <cstdio>
 +#include <cstdlib>
  #include <deque>
  #include <string>
  #include <vector>
-@@ -1910,6 +1912,8 @@ std::unique_ptr<InstrumentType> PsynLoader::createFallbackSynth()
+@@ -1910,6 +1913,8 @@ std::unique_ptr<InstrumentType> PsynLoader::createFallbackSynth()
      });
  }
  
@@ -437,17 +490,101 @@ index fa2d50b..b5587e5 100644
  void PsynLoader::scanAndRegister(FileSystem& synthsFs,
                                   InstrumentTypeRegistry& registry,
                                   const Synth::Allocator& largeBuffersAlloc,
-@@ -1917,6 +1921,16 @@ void PsynLoader::scanAndRegister(FileSystem& synthsFs,
+@@ -1917,6 +1922,100 @@ void PsynLoader::scanAndRegister(FileSystem& synthsFs,
  {
      s_synthsFs = &synthsFs;
  
 +#ifdef TRACKER_LINUX
-+    // host build: .psyn plugins are ARM Thumb-2 relocatable images; the registry
-+    // stays empty (silent fallback synths) until Phase 5 registers open engines
-+    // natively.
-+    (void)registry;
-+    (void)largeBuffersAlloc;
-+    (void)isWaveDevice;
++    // host build: native open-source engines loaded from shared libraries via dlopen.
++    // .psyn plugins remain ARM Thumb-2 and are skipped.
++    s_synthsFs = &synthsFs;
++    if (!s_arena.isInitialized())
++    {
++        void* poolMem = std::malloc(kArenaSize);
++        if (poolMem != nullptr)
++            s_arena.init(poolMem, kArenaSize);
++    }
++
++    // Load native engine shared libraries (CHIP, SIDECHAIN, etc.)
++    const char* nativeLibs[] = {"./build/libchip.so", "./build/libsidechain.so"};
++    const char* nativeNames[] = {"CHIP", "SIDECHAIN"};
++    const int nativeTypeIds[] = {static_cast<int>(polysynth::InstrumentTypeId::kChiptuneSynth),
++                                 static_cast<int>(polysynth::InstrumentTypeId::kChiptuneSynth) + 1};
++    const int nativeCount = 2;
++
++    for (int libIdx = 0; libIdx < nativeCount; libIdx++)
++    {
++        void* dlhandle = dlopen(nativeLibs[libIdx], RTLD_NOW | RTLD_LOCAL);
++        if (dlhandle == nullptr)
++        {
++            fprintf(stderr, "[psyn_native] dlopen %s failed: %s\n", nativeLibs[libIdx], dlerror());
++            continue;
++        }
++        typedef const PsynPluginApi* (*EntryFn)(const PsynHostApi*);
++        EntryFn entry = reinterpret_cast<EntryFn>(dlsym(dlhandle, "psyn_plugin_entry"));
++        if (entry == nullptr)
++        {
++            fprintf(stderr, "[psyn_native] psyn_plugin_entry not found in %s: %s\n", nativeLibs[libIdx], dlerror());
++            dlclose(dlhandle);
++            continue;
++        }
++
++        int hostNextDynamicId = 100;
++        const PsynPluginApi* api = entry(&s_hostApi);
++        if (api != nullptr)
++        {
++            PsynHeader hdr{};
++            hdr.magic = PSYN_MAGIC;
++            hdr.api_version = PSYN_API_VERSION;
++            hdr.flags = 0;
++            hdr.type_id_wave = 0;
++            hdr.type_id_play_tracker = static_cast<uint16_t>(nativeTypeIds[libIdx]);
++            std::strncpy(hdr.code_name, nativeNames[libIdx], sizeof(hdr.code_name) - 1);
++            std::strncpy(hdr.display_name, nativeNames[libIdx], sizeof(hdr.display_name) - 1);
++            std::strncpy(hdr.patch_folder, nativeNames[libIdx], sizeof(hdr.patch_folder) - 1);
++            hdr.default_voices = 4;
++            hdr.max_voices = 8;
++            hdr.output_channels = 2;
++            hdr.renders_aux_sends = 0;
++
++            int pluginIdx = static_cast<int>(s_pluginCount++);
++            s_plugins.emplace_back();
++            auto& rec = s_plugins[pluginIdx];
++            rec.valid = true;
++            rec.hasSampleSlots = false;
++            rec.supportsIdleSleep = true;
++            rec.hasVoiceTickIdle = false;
++            rec.hasRandomizePatch = false;
++            rec.index = pluginIdx;
++            rec.typeId = hdr.type_id_play_tracker;
++            if (rec.typeId <= 0)
++            {
++                while (registry.getInstrumentType(hostNextDynamicId) != nullptr && hostNextDynamicId < 999)
++                    ++hostNextDynamicId;
++                rec.typeId = hostNextDynamicId++;
++            }
++            rec.header = hdr;
++            rec.pluginApi = api;
++
++            registry.addInstrumentType(rec.typeId, createPsynInstrumentType(pluginIdx));
++
++            SynthEngineDescriptor desc{};
++            desc.typeId = rec.typeId;
++            desc.codeName = rec.header.code_name;
++            desc.displayName = rec.header.display_name;
++            desc.patchFolder = rec.header.patch_folder;
++            desc.defaultVoices = rec.header.default_voices > 0 ? rec.header.default_voices : 4;
++            desc.maxVoices = rec.header.max_voices > 0 ? rec.header.max_voices : 8;
++            desc.createInstrumentType = nullptr;
++            registerSynthEngine(desc);
++
++            fprintf(stderr, "[psyn_native] registered %s as typeId=%d\n", nativeNames[libIdx], rec.typeId);
++        }
++        else
++        {
++            fprintf(stderr, "[psyn_native] %s entry returned NULL\n", nativeNames[libIdx]);
++        }
++    }
 +    return;
 +#endif
 +
