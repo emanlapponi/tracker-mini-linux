@@ -19,7 +19,9 @@ renderer was visually compared with chipemu running official firmware.
 | File system | POSIX over `SD/`, case-insensitive lookup |
 | Display | CPU FT812 display-list renderer + X11 window |
 | Input | Mini buttons mapped to keyboard; held/repeat events supported |
-| Audio | Not connected yet; one silent block primes the firmware profiler |
+| Audio output | Firmware 128-frame blocks to `aplay` / ALSA |
+| Audio input | Not connected yet; recording from a host input is still pending |
+| Snapshots | Working — **Shift+F12** writes `SD/System/Snapshots/Snapshot_*.bmp` via the firmware's own path |
 | `.psyn` / `.ptfx` | Deliberately skipped; they are ARM Thumb-2 binaries |
 
 ## Usage
@@ -34,7 +36,9 @@ make test-eve                     # standalone renderer/font self-check
 
 Close the window or press **Ctrl+Q** to exit. `SD/` is a live writable tree;
 back it up to preserve a pristine copy. The executable is 32-bit, so multilib
-libraries are required. Debug with `gdb --args ./build/tracker-mini-linux SD 0`.
+libraries are required. Audio output uses the system `aplay` executable; if it
+is missing or no ALSA device is available, the UI continues silently. Debug with
+`gdb --args ./build/tracker-mini-linux SD 0`.
 
 ### Keyboard map
 
@@ -51,6 +55,7 @@ libraries are required. Debug with `gdb --args ./build/tracker-mini-linux SD 0`.
 | Q / W / E / F / G / N / M / V / B / P | Sample Load / Play / Edit / Rec / Song / Note / Instrument / Volume / FX / Pattern |
 | 1–8 | Note buttons |
 | `=` / `-`, `]` / `[` | +1 / −1, +10 / −10 |
+| Shift+F12 | Screenshot (device power-button gesture) |
 
 ## Layout
 
@@ -64,7 +69,7 @@ libraries are required. Debug with `gdb --args ./build/tracker-mini-linux SD 0`.
 
 ## Remaining work
 
-1. Audio callback to firmware 128-frame blocks, plus host input for recording.
+1. Connect host audio input for sample recording.
 2. Harden file/project workflow parity with targeted tests.
 3. Polish less-used renderer paths (ROM-font approximation, JPEG art, snapshots).
 

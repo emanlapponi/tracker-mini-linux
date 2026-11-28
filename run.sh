@@ -20,4 +20,4 @@ elif [ "$(git -C src-ce rev-parse HEAD)" != "$WANT" ]; then
 fi
 
 make -j"$(nproc)" BRANCH="$BRANCH"
-./build/tracker-mini-linux SD "${2:-0}"
+./build/tracker-mini-linux SD "${2:-0}" ${3:+"$3"}

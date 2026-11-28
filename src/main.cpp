@@ -1,5 +1,4 @@
-// tracker-mini-linux Phase 0 entry: boots the unmodified tracker-ce core with
-// a Linux Platform impl. Gate: Tracker::init + update() run without crashing.
+// Host entry: boot tracker-ce core, run the X11 Mini UI and host audio output.
 #include <atomic>
 #include <array>
 #include <cstdarg>
@@ -8,8 +7,8 @@
 #include <cstring>
 #include <limits.h>
 #include <optional>
-#include <mutex>
 #include <signal.h>
+#include <chrono>
 #include <unistd.h>
 
 #include "fs.h"
@@ -31,7 +30,10 @@ constexpr const char kConfigFilePath[] = "/trackerConfig";
 #endif
 
 std::atomic<bool> gQuitRequested{false};
-std::recursive_mutex gAudioMutex;
+std::atomic<bool> gAudioPaused{false};
+std::atomic<int> gAudioActive{0};
+thread_local bool gIsAudioThread = false;
+thread_local unsigned gAudioGateDepth = 0;
 static FileSystemLinux* gFs = nullptr;
 
 // ---------------------------------------------------------------- platform impl bits
@@ -140,10 +142,26 @@ void muteAudioOutByKey() { gMutedByKey = true; }
 void unmuteAudioOutByKey() { gMutedByKey = false; }
 uint8_t isAudioOutMuted() { return gMutedByKey.load() ? 1 : 0; }
 
-// Match the device's interrupt gate by excluding the host audio thread while
-// core mutates shared audio state.
-void enableAudioInterrupt() { gAudioMutex.unlock(); }
-void disableAudioInterrupt() { gAudioMutex.lock(); }
+// Keep UI-side audio edits from racing the host audio worker. Calls originating
+// inside the audio worker are already inside the protected callback.
+void enableAudioInterrupt()
+{
+    if (gIsAudioThread || gAudioGateDepth == 0)
+        return;
+    if (--gAudioGateDepth == 0)
+        gAudioPaused = false;
+}
+void disableAudioInterrupt()
+{
+    if (gIsAudioThread)
+        return;
+    if (gAudioGateDepth++ == 0)
+    {
+        gAudioPaused = true;
+        while (gAudioActive.load() != 0)
+            usleep(50);
+    }
+}
 
 // core/effector/mtEffectFlanger.cpp uses SIN_Q15 (platform_math.h). On device
 // this forwards to CMSIS arm_sin_q15 (sin over one full turn, q15 phase in/out).
@@ -302,11 +320,18 @@ std::array<bool, 256> keyDown{};
 std::array<uint8_t, 256> keyButton{};
 std::array<uint8_t, 64> buttonDownCount{};
 SwitchGroupLinux* activeButtons = nullptr;
+PlatformLinux* activePlatform = nullptr;
 
 void onKeyEvent(unsigned int keycode, KeySym key, bool down)
 {
     if (keycode >= keyDown.size() || activeButtons == nullptr)
         return;
+    if (key == XK_F12) // device power button (Shift+F12 = screenshot, like hardware)
+    {
+        if (activePlatform->powerButtonCallback != nullptr)
+            activePlatform->powerButtonCallback(down ? 1 : 0);
+        return;
+    }
     if (down)
     {
         if (keyDown[keycode])
@@ -417,6 +442,7 @@ int main(int argc, char** argv)
 
     TrkWindow win;
     activeButtons = &platform.buttons;
+    activePlatform = &platform;
     for (int i = 0; ticks == 0 || i < ticks; ++i)
     {
         trackerInstance->update();

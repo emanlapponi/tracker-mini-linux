@@ -87,7 +87,9 @@ class Eve
     };
 
     void runList(const uint32_t* words, uint32_t count);
-    void execWord(const uint32_t* p, uint32_t& i, uint32_t n);
+    bool execGpu(uint32_t w); // one GPU word; returns false at FT_DISPLAY
+    void execFifo();          // byte-stream RAM_CMD parser
+    uint32_t rd32(uint32_t& cursor) const;
 
     void beginPrim(int prim);
     void endPrim();
@@ -102,7 +104,7 @@ class Eve
     void drawNumber(int32_t x, int32_t y, int handle, uint16_t options, int32_t n);
     void drawGradient(int32_t x0, int32_t y0, uint32_t rgb0, int32_t x1, int32_t y1, uint32_t rgb1);
     void decodePendingImage();
-    void snapshotToRamG(uint32_t ptr, uint32_t w, uint32_t h);
+    void snapshotToRamG(uint32_t ptr, int32_t x, int32_t y, uint32_t w, uint32_t h);
 
     static uint32_t bitsPerPixel(uint32_t format);
 
@@ -112,9 +114,10 @@ class Eve
     uint32_t m_bankWords[2] = {};
     int m_front = 0;
 
-    static constexpr int kFifoWords = 8192;
-    uint32_t m_fifo[kFifoWords] = {};
-    uint32_t m_fifoLen = 0;
+    static constexpr int kFifoBytes = 16384; // RAM_CMD byte queue (FT812: 4KB; generous)
+    uint8_t m_fifo[kFifoBytes] = {};
+    uint32_t m_fifoByteLen = 0;
+    uint32_t m_fifoCount = 0; // dword counter = the chip's REG_CMD_DL value
     bool m_fifoOpen = false;
 
     // LOADIMAGE state

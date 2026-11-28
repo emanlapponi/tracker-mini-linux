@@ -144,21 +144,30 @@ void Eve::swap()
 
 void Eve::fifoBegin()
 {
-    m_fifoLen = 0;
+    m_fifoByteLen = 0;
     m_fifoOpen = true;
 }
 
 void Eve::fifoWord(uint32_t w)
 {
-    if (m_fifoLen < kFifoWords)
-        m_fifo[m_fifoLen++] = w;
+    if (m_fifoByteLen + 4 > kFifoBytes)
+        return;
+    m_fifo[m_fifoByteLen++] = w;
+    m_fifo[m_fifoByteLen++] = w >> 8;
+    m_fifo[m_fifoByteLen++] = w >> 16;
+    m_fifo[m_fifoByteLen++] = w >> 24;
+    m_fifoCount++; // one dword of REG_CMD_DL
 }
 
 void Eve::fifoString(const char* s, uint32_t len)
 {
-    for (uint32_t i = 0; i < len; i++)
-        fifoWord(static_cast<uint8_t>(s[i]));
-    fifoWord(0);
+    if (len == 0)
+        len = strlen(s); // API_SendString substitutes strlen for 0
+    for (uint32_t i = 0; i < len && m_fifoByteLen < kFifoBytes; i++)
+        m_fifo[m_fifoByteLen++] = static_cast<uint8_t>(s[i]);
+    if (m_fifoByteLen < kFifoBytes)
+        m_fifo[m_fifoByteLen++] = 0; // NUL
+    m_fifoCount = (m_fifoByteLen + 3) / 4;
 }
 
 void Eve::fifoData(const uint8_t* d, uint32_t len)
@@ -171,15 +180,25 @@ void Eve::fifoData(const uint8_t* d, uint32_t len)
         m_imgLen += n;
         return;
     }
-    for (uint32_t i = 0; i + 3 < len; i += 4)
-        fifoWord(d[i] | (d[i + 1] << 8) | (d[i + 2] << 16) |
-                 (static_cast<uint32_t>(d[i + 3]) << 24));
+    for (uint32_t i = 0; i < len && m_fifoByteLen < kFifoBytes; i++)
+        m_fifo[m_fifoByteLen++] = d[i];
+    m_fifoCount = (m_fifoByteLen + 3) / 4;
 }
 
 void Eve::fifoEnd()
 {
     m_fifoOpen = false;
-    runList(m_fifo, m_fifoLen);
+    execFifo();
+}
+
+uint32_t Eve::rd32(uint32_t& cursor) const
+{
+    if (cursor + 4 > m_fifoByteLen)
+        return 0;
+    const uint32_t v = m_fifo[cursor] | (m_fifo[cursor + 1] << 8) | (m_fifo[cursor + 2] << 16) |
+                       (static_cast<uint32_t>(m_fifo[cursor + 3]) << 24);
+    cursor += 4;
+    return v;
 }
 
 bool Eve::getImgProps(uint32_t& addr, uint32_t& width, uint32_t& height)
@@ -257,141 +276,13 @@ void Eve::noteFontUpload(const uint8_t* data, uint32_t size, uint32_t address)
 // ------------------------------------------------------------------ execution
 void Eve::runList(const uint32_t* words, uint32_t count)
 {
-    uint32_t i = 0;
-    while (i < count)
-    {
-        const uint32_t before = i;
-        execWord(words, i, count);
-        if (i <= before)
-            i = before + 1;
-    }
+    for (uint32_t i = 0; i < count; ++i)
+        if (!execGpu(words[i]))
+            return;
 }
 
-void Eve::execWord(const uint32_t* p, uint32_t& i, uint32_t n)
+bool Eve::execGpu(uint32_t w)
 {
-    const uint32_t w = p[i];
-    const auto take = [&](uint32_t k) -> uint32_t { return (i + k < n) ? p[i + k] : 0u; };
-
-    // ---- coprocessor commands (FIFO stream only) ----
-    if (w == CMD_TEXT)
-    {
-        const int32_t x = coord15(take(1));
-        const int32_t y = coord15(take(2));
-        const int16_t font = static_cast<int16_t>(take(3));
-        const uint16_t options = static_cast<uint16_t>(take(4));
-        i += 5;
-        std::string str;
-        while (i < n)
-        {
-            const char c = static_cast<char>(p[i++]);
-            if (c == '\0')
-                break;
-            str.push_back(c);
-        }
-        while (((i - 5) & 3) && i < n)
-            i++; // pad to dword
-        drawText(x, y, font & 31, options, str);
-        return;
-    }
-    if (w == CMD_NUMBER)
-    {
-        const int32_t x = coord15(take(1));
-        const int32_t y = coord15(take(2));
-        const int16_t font = static_cast<int16_t>(take(3));
-        const uint16_t options = static_cast<uint16_t>(take(4));
-        const int32_t value = static_cast<int32_t>(take(5));
-        i += 6;
-        drawNumber(x, y, font & 31, options, value);
-        return;
-    }
-    if (w == CMD_GRADIENT)
-    {
-        const int32_t x0 = coord15(take(1));
-        const int32_t y0 = coord15(take(2));
-        const uint32_t rgb0 = take(3);
-        const int32_t x1 = coord15(take(4));
-        const int32_t y1 = coord15(take(5));
-        const uint32_t rgb1 = take(6);
-        i += 7;
-        drawGradient(x0, y0, rgb0, x1, y1, rgb1);
-        return;
-    }
-    if (w == CMD_SETBITMAP)
-    {
-        BitmapReg& r = m_h[m_st.handle];
-        r.source = take(1);
-        r.format = take(2) & 31;
-        r.width = take(3);
-        r.height = take(4);
-        r.linestride = (r.width * bitsPerPixel(r.format) + 7) / 8;
-        i += 5;
-        return;
-    }
-    if (w == CMD_SETBASE)
-    {
-        m_numberBase = std::clamp<int>(static_cast<int>(take(1)), 2, 16);
-        i += 2;
-        return;
-    }
-    if (w == CMD_LOADIMAGE)
-    {
-        m_imgPtr = take(1);
-        i += 3; // ptr + options
-        m_imgLen = 0;
-        m_imgPending = true; // jpeg bytes stream in via fifoData()
-        return;
-    }
-    if (w == CMD_GETPROPS)
-    {
-        i += 4; // three result slots (dummy args on the core side)
-        decodePendingImage();
-        return;
-    }
-    if (w == CMD_SNAPSHOT2)
-    {
-        const uint32_t ptr = take(1);
-        i += 5; // ptr, format, w, h
-        snapshotToRamG(ptr, kW, kH);
-        return;
-    }
-    if (w == CMD_MEMSET)
-    {
-        const uint32_t ptr = take(1);
-        const uint32_t val = take(2);
-        const uint32_t num = take(3);
-        i += 4;
-        if (ptr < kRamGSize)
-            memset(&m_ramG[ptr], val & 0xFF, std::min<size_t>(num, kRamGSize - ptr));
-        return;
-    }
-    if (w == CMD_MEMCPY)
-    {
-        const uint32_t dst = take(1);
-        const uint32_t src = take(2);
-        const uint32_t num = take(3);
-        i += 4;
-        if (dst < kRamGSize && src < kRamGSize)
-            memcpy(&m_ramG[dst], &m_ramG[src],
-                   std::min<size_t>(num, kRamGSize - std::max(dst, src)));
-        return;
-    }
-    if (w == CMD_MEMZERO)
-    {
-        const uint32_t ptr = take(1);
-        const uint32_t num = take(2);
-        i += 3;
-        if (ptr < kRamGSize)
-            memset(&m_ramG[ptr], 0, std::min<size_t>(num, kRamGSize - ptr));
-        return;
-    }
-    if (w == CMD_DLSTART || w == CMD_SWAP || w == CMD_EXECUTE || w == CMD_SYNC ||
-        w == CMD_INTERRUPT)
-    {
-        i++;
-        return;
-    }
-
-    // ---- GPU words ----
     const uint32_t hi = w >> 30;
     if (hi == 1) // VERTEX2F: two packed 15-bit fields; VERTEX_FORMAT(f) gives f
                  // fraction bits (FMT0 = integer px, FMT2 = 1/4 px as the
@@ -411,57 +302,47 @@ void Eve::execWord(const uint32_t* p, uint32_t& i, uint32_t n)
             y >>= (f - 2);
         }
         vertexPixel(x, y, false, m_st.cell, m_st.handle);
-        i++;
-        return;
+        return true;
     }
     if (hi == 2) // VERTEX2II(x, y, handle, cell)
     {
         vertexPixel(((w >> 21) & 511) * 4, ((w >> 12) & 511) * 4, true, w & 127,
                     (w >> 7) & 31);
-        i++;
-        return;
+        return true;
     }
 
     switch ((w >> 24) & 0x3F)
     {
         case OP_DISPLAY: // FT_DISPLAY (word 0): end of list; anything after it in
                          // the bank is stale from a previous, longer frame
-            i = n;
-            break;
+            return false;
         case OP_BITMAP_SOURCE:
             m_h[m_st.handle].source = w & 0x3FFFFF;
-            i++;
             break;
         case OP_CLEAR_COLOR_RGB:
             m_st.clearRgb[0] = (w >> 16) & 0xFF;
             m_st.clearRgb[1] = (w >> 8) & 0xFF;
             m_st.clearRgb[2] = w & 0xFF;
-            i++;
             break;
         case OP_TAG:
             m_st.tag = w & 0xFF;
-            i++;
             break;
         case OP_COLOR_RGB:
             m_st.rgb[0] = (w >> 16) & 0xFF;
             m_st.rgb[1] = (w >> 8) & 0xFF;
             m_st.rgb[2] = w & 0xFF;
-            i++;
             break;
         case OP_BITMAP_HANDLE:
             m_st.handle = w & 31;
-            i++;
             break;
         case OP_CELL:
             m_st.cell = w & 127;
-            i++;
             break;
         case OP_BITMAP_LAYOUT:
             m_h[m_st.handle].format = (w >> 19) & 31;
             m_h[m_st.handle].linestride =
                 (m_h[m_st.handle].linestride & ~0x3FFu) | ((w >> 9) & 0x3FF);
             m_h[m_st.handle].height = (m_h[m_st.handle].height & ~0x1FFu) | (w & 0x1FF);
-            i++;
             break;
         case OP_BITMAP_SIZE:
             m_h[m_st.handle].filter = (w >> 20) & 1;
@@ -469,93 +350,72 @@ void Eve::execWord(const uint32_t* p, uint32_t& i, uint32_t n)
             m_h[m_st.handle].wrapy = (w >> 18) & 1;
             m_h[m_st.handle].width = (m_h[m_st.handle].width & ~0x1FFu) | ((w >> 9) & 0x1FF);
             m_h[m_st.handle].height = (m_h[m_st.handle].height & ~0x1FFu) | (w & 0x1FF);
-            i++;
             break;
         case OP_ALPHA_FUNC:
             m_st.alphaFunc = (w >> 8) & 7;
             m_st.alphaRef = w & 255;
-            i++;
             break;
         case OP_BLEND_FUNC:
             m_st.srcFn = (w >> 3) & 7;
             m_st.dstFn = w & 7;
-            i++;
             break;
         case OP_POINT_SIZE:
             m_st.pointSize = w & 0xFFF;
-            i++;
             break;
         case OP_LINE_WIDTH:
             m_st.lineWidth = w & 0xFFF;
-            i++;
             break;
         case OP_CLEAR_COLOR_A:
             m_st.clearA = w & 0xFF;
-            i++;
             break;
         case OP_COLOR_A:
             m_st.a = w & 0xFF;
-            i++;
             break;
         case OP_TAG_MASK:
             m_st.tagMask = w & 1;
-            i++;
             break;
         case OP_TRANSFORM_A:
             m_h[m_st.handle].A = signExt17(w);
-            i++;
             break;
         case OP_TRANSFORM_B:
             m_h[m_st.handle].B = signExt17(w);
-            i++;
             break;
         case OP_TRANSFORM_C:
             m_h[m_st.handle].C = signExt24(w);
-            i++;
             break;
         case OP_TRANSFORM_D:
             m_h[m_st.handle].D = signExt17(w);
-            i++;
             break;
         case OP_TRANSFORM_E:
             m_h[m_st.handle].E = signExt17(w);
-            i++;
             break;
         case OP_TRANSFORM_F:
             m_h[m_st.handle].F = signExt24(w);
-            i++;
             break;
         case OP_SCISSOR_XY:
             m_st.scissor[0] = (w >> 11) & 0x7FF;
             m_st.scissor[1] = w & 0x7FF;
-            i++;
             break;
         case OP_SCISSOR_SIZE:
             m_st.scissor[2] = (w >> 12) & 0xFFF;
             m_st.scissor[3] = w & 0xFFF;
-            i++;
             break;
         case OP_BEGIN:
             beginPrim(w & 15);
-            i++;
             break;
         case OP_COLOR_MASK:
             m_st.colorMask = w & 0xF;
-            i++;
             break;
         case OP_END:
             endPrim();
-            i++;
             break;
         case OP_SAVE_CONTEXT:
             if (m_sp < 32)
                 m_stack[m_sp++] = m_st;
-            i++;
             break;
         case OP_RESTORE_CONTEXT:
             if (m_sp > 0)
                 m_st = m_stack[--m_sp];
-            i++;
             break;
         case OP_CLEAR:
             if (w & 4)
@@ -572,33 +432,27 @@ void Eve::execWord(const uint32_t* p, uint32_t& i, uint32_t n)
                     }
                 }
             }
-            i++;
             break;
         case OP_VERTEX_FORMAT:
             m_st.vertexFmt = w & 7;
-            i++;
             break;
         case OP_BITMAP_LAYOUT_H:
             m_h[m_st.handle].linestride =
                 (m_h[m_st.handle].linestride & 0x3FF) | (((w >> 2) & 3) << 10);
             m_h[m_st.handle].height =
                 (m_h[m_st.handle].height & 0x1FF) | ((w & 3) << 9);
-            i++;
             break;
         case OP_BITMAP_SIZE_H:
             m_h[m_st.handle].width =
                 (m_h[m_st.handle].width & 0x1FF) | (((w >> 2) & 3) << 9);
             m_h[m_st.handle].height =
                 (m_h[m_st.handle].height & 0x1FF) | ((w & 3) << 9);
-            i++;
             break;
         case OP_VERTEX_TRANSLATE_X:
             m_h[m_st.handle].tx = signExt17(w);
-            i++;
             break;
         case OP_VERTEX_TRANSLATE_Y:
             m_h[m_st.handle].ty = signExt17(w);
-            i++;
             break;
         case OP_PALETTE_SOURCE:
         case OP_STENCIL_FUNC:
@@ -609,12 +463,115 @@ void Eve::execWord(const uint32_t* p, uint32_t& i, uint32_t n)
         case OP_CALL:
         case OP_JUMP:
         case OP_RETURN:
-        case OP_MACRO:
-            i++; // not emitted by core (verified against the planning-time grep)
+        case OP_MACRO: // not emitted by core (verified against the planning-time grep)
             break;
         default:
-            i++;
             break;
+    }
+    return true;
+}
+
+void Eve::execFifo()
+{
+    uint32_t cur = 0;
+    while (cur + 4 <= m_fifoByteLen)
+    {
+        const uint32_t w = rd32(cur);
+        auto takeW = [&]() { return rd32(cur); };
+        if (w == CMD_TEXT)
+        {
+            const uint32_t xy = takeW(), of = takeW();
+            std::string str;
+            while (cur < m_fifoByteLen)
+            {
+                const char c = static_cast<char>(m_fifo[cur++]);
+                if (c == '\0')
+                    break;
+                str.push_back(c);
+            }
+            cur = (cur + 3) & ~3u;
+            drawText(static_cast<int16_t>(xy), static_cast<int16_t>(xy >> 16),
+                     static_cast<int16_t>(of), static_cast<uint16_t>(of >> 16), str);
+            continue;
+        }
+        if (w == CMD_NUMBER)
+        {
+            const uint32_t xy = takeW(), of = takeW(), n = takeW();
+            drawNumber(static_cast<int16_t>(xy), static_cast<int16_t>(xy >> 16),
+                       static_cast<int16_t>(of), static_cast<uint16_t>(of >> 16),
+                       static_cast<int32_t>(n));
+            continue;
+        }
+        if (w == CMD_GRADIENT)
+        {
+            const uint32_t xy0 = takeW(), rgb0 = takeW(), xy1 = takeW(), rgb1 = takeW();
+            drawGradient(static_cast<int16_t>(xy0), static_cast<int16_t>(xy0 >> 16), rgb0,
+                         static_cast<int16_t>(xy1), static_cast<int16_t>(xy1 >> 16), rgb1);
+            continue;
+        }
+        if (w == CMD_SETBITMAP)
+        {
+            BitmapReg& r = m_h[m_st.handle];
+            r.source = takeW();
+            const uint32_t fmtw = takeW();
+            r.format = fmtw & 0xFFFF;
+            r.width = fmtw >> 16;
+            r.height = takeW();
+            r.linestride = (r.width * bitsPerPixel(r.format) + 7) / 8;
+            continue;
+        }
+        if (w == CMD_SETBASE)
+        {
+            m_numberBase = std::clamp<int>(static_cast<int>(takeW()), 2, 16);
+            continue;
+        }
+        if (w == CMD_LOADIMAGE)
+        {
+            m_imgPtr = takeW();
+            takeW(); // options
+            m_imgLen = 0;
+            m_imgPending = true; // jpeg bytes stream in via fifoData()
+            continue;
+        }
+        if (w == CMD_GETPROPS)
+        {
+            takeW(); takeW(); takeW(); // result slots (dummy args from core)
+            decodePendingImage();
+            continue;
+        }
+        if (w == CMD_SNAPSHOT2)
+        {
+            const uint32_t fmt = takeW(), ptr = takeW(), xy = takeW(), wh = takeW();
+            if (fmt == 0x20) // the only snapshot core requests; see snapshots.cpp
+                snapshotToRamG(ptr, static_cast<int16_t>(xy), static_cast<int16_t>(xy >> 16),
+                               wh & 0xFFFF, wh >> 16);
+            continue;
+        }
+        if (w == CMD_MEMSET)
+        {
+            const uint32_t ptr = takeW(), val = takeW(), num = takeW();
+            if (ptr < kRamGSize)
+                memset(&m_ramG[ptr], val & 0xFF, std::min<size_t>(num, kRamGSize - ptr));
+            continue;
+        }
+        if (w == CMD_MEMCPY)
+        {
+            const uint32_t dst = takeW(), src = takeW(), num = takeW();
+            if (dst < kRamGSize && src < kRamGSize)
+                memcpy(&m_ramG[dst], &m_ramG[src],
+                       std::min<size_t>(num, kRamGSize - std::max(dst, src)));
+            continue;
+        }
+        if (w == CMD_MEMZERO)
+        {
+            const uint32_t ptr = takeW(), num = takeW();
+            if (ptr < kRamGSize)
+                memset(&m_ramG[ptr], 0, std::min<size_t>(num, kRamGSize - ptr));
+            continue;
+        }
+        // GPU word inside the command stream (bindFonts-style raw word lists)
+        if (!execGpu(w))
+            return;
     }
 }
 
@@ -1082,18 +1039,29 @@ void Eve::decodePendingImage()
     stbi_image_free(rgb);
 }
 
-void Eve::snapshotToRamG(uint32_t ptr, uint32_t w, uint32_t h)
+void Eve::snapshotToRamG(uint32_t ptr, int32_t x, int32_t y, uint32_t w, uint32_t h)
 {
-    if (ptr + static_cast<size_t>(w) * h * 2 > kRamGSize)
+    // snapshots.cpp reads back 3200-byte rows as 32bpp BMP scanlines and
+    // assumes region row r == screen row y + r (bottom-up reads produce the
+    // bottom-up BMP). fmt 0x20 therefore stores 4 bytes per pixel, w/2 px/row.
+    const uint32_t pxPerRow = w / 2; // 1600 "px" fields = 800 pixels
+    if (pxPerRow == 0 || static_cast<size_t>(ptr) + static_cast<size_t>(w) * 2 * h > kRamGSize)
         return;
-    for (uint32_t y = 0; y < h && y < kH; y++)
+    for (uint32_t r = 0; r < h; r++)
     {
-        for (uint32_t x = 0; x < w && x < kW; x++)
+        const int32_t sy = y + static_cast<int32_t>(r);
+        uint8_t* dst = &m_ramG[ptr + r * w * 2];
+        for (uint32_t c = 0; c < pxPerRow; c++)
         {
-            const uint8_t* px = &m_fb[(y * kW + x) * 4];
-            const uint16_t v = ((px[0] >> 3) << 11) | ((px[1] >> 2) << 5) | (px[2] >> 3);
-            m_ramG[ptr + (y * w + x) * 2] = v & 0xFF;
-            m_ramG[ptr + (y * w + x) * 2 + 1] = v >> 8;
+            const int32_t sx = x + static_cast<int32_t>(c);
+            const uint8_t* px =
+                (sx >= 0 && sx < kW && sy >= 0 && sy < kH)
+                    ? &m_fb[(static_cast<size_t>(sy) * kW + static_cast<size_t>(sx)) * 4]
+                    : m_fb; // out-of-range just repeats pixel 0
+            *dst++ = px[2]; // B
+            *dst++ = px[1]; // G
+            *dst++ = px[0]; // R
+            *dst++ = px[3]; // A
         }
     }
 }

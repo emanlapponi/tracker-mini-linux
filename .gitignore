@@ -1,0 +1,6 @@
+# build products (rebuilt by ./run.sh)
+/build/
+# patched tracker-ce worktree — disposable, see README
+/src-ce/
+# firmware screenshots produced in-app
+/SD/System/Snapshots/*.bmp

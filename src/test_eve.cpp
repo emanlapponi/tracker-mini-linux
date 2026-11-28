@@ -3,7 +3,6 @@
 // grid + sample strings. Compare against the chipemu oracle screenshots.
 #include <cstdio>
 #include <cstring>
-#include <cassert>
 #include <vector>
 
 #include "eve.h"
@@ -149,7 +148,11 @@ int main(int argc, char** argv)
     const uint8_t* fb = eve.fb();
     for (size_t i = 0; i < Eve::kW * Eve::kH; ++i)
         litPixels += fb[i * 4] || fb[i * 4 + 1] || fb[i * 4 + 2];
-    assert(litPixels > 1000);
+    if (litPixels <= 1000)
+    {
+        fprintf(stderr, "renderer self-check failed: only %zu lit pixels\n", litPixels);
+        return 2;
+    }
     writeBmp(argc > 1 ? argv[1] : "/tmp/eve-test.bmp", eve.fb());
     printf("wrote %s (sheet %u bytes)\n", argc > 1 ? argv[1] : "/tmp/eve-test.bmp", sheetSize);
     return 0;

@@ -1,7 +1,7 @@
 #pragma once
 
 #include <atomic>
-#include <thread>
+#include <pthread.h>
 
 class Tracker;
 
@@ -15,11 +15,14 @@ class HostAudio
     void stop();
 
   private:
+    static void* threadEntry(void* context);
     void render();
+    void processBlock();
 
     Tracker* tracker;
     std::atomic<bool> running{false};
-    std::thread worker;
+    pthread_t worker{};
+    bool workerStarted = false;
     int pipeFd = -1;
     int childPid = -1;
 };
