@@ -27,12 +27,15 @@ namespace
 constexpr int kBlockFrames = 128;
 constexpr int kChannels = 2;
 constexpr auto kBlockTime = std::chrono::microseconds(2903); // 128 / 44.1 kHz
+FILE* dumpFile = nullptr; // TRK_AUDIODUMP=<raw s16le>: tee of what reaches aplay
 }
 
 HostAudio::~HostAudio() { stop(); }
 
 bool HostAudio::start()
 {
+    if (const char* dump = getenv("TRK_AUDIODUMP"))
+        dumpFile = fopen(dump, "wb");
     if (pipeFd >= 0)
         return true;
 
@@ -129,16 +132,21 @@ void HostAudio::processBlock()
     tracker->updateInputAudioBuffers(nullptr, nullptr, kBlockFrames);
     tracker->updateAudioBuffers(left.data(), right.data(), kBlockFrames);
 
-    if (isAudioOutMuted())
-        return;
-    if (pipeFd < 0)
-        return;
-
     for (int i = 0; i < kBlockFrames; ++i)
     {
         interleaved[i * 2] = left[i];
         interleaved[i * 2 + 1] = right[i];
     }
+    if (dumpFile != nullptr) // before the mute gate: dump = what the graph rendered
+    {
+        fwrite(interleaved.data(), sizeof(int16_t), interleaved.size(), dumpFile);
+        fflush(dumpFile);
+    }
+
+    if (isAudioOutMuted())
+        return;
+    if (pipeFd < 0)
+        return;
 
     const uint8_t* bytes = reinterpret_cast<const uint8_t*>(interleaved.data());
     constexpr size_t totalBytes = kBlockFrames * kChannels * sizeof(int16_t);

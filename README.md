@@ -67,6 +67,18 @@ is missing or no ALSA device is available, the UI continues silently. Debug with
 - `src-ce/` — disposable patched worktree. `run.sh` switches it to the requested
   branch and rebuilds when branches differ.
 
+## Audio findings (verified against tracker-ce main @ b10c2db)
+
+The audio graph, mixer, buses, routing and transport run natively — the port's
+audio path is proven (silent-block rendering, sequencer timing, VU state).
+However **stock projects are silent on tracker-ce itself, not in this port**:
+`core/AudioEngine/mtAudioNoteOnHandle.cpp` contains Polyend's own stub
+`status = 1; // playMemPtr->play(instr_idx,note);` — sample note triggering is
+commented out identically on `main` and `feature/bus`. Once that call lands in
+the firmware, playback starts working here unchanged (verified plumbing).
+Synth-engine audio additionally needs the Phase-5 native engines (see below);
+proprietary `.psyn` remain intentionally ignored.
+
 ## Remaining work
 
 1. Connect host audio input for sample recording.

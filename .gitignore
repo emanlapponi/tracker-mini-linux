@@ -4,3 +4,6 @@
 /src-ce/
 # firmware screenshots produced in-app
 /SD/System/Snapshots/*.bmp
+
+# runtime SD state churn (folder stays tracked; ignore scratch snapshots)
+SD/System/Snapshots/*.bmp
