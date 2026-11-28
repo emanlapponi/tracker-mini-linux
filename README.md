@@ -67,25 +67,16 @@ is missing or no ALSA device is available, the UI continues silently. Debug with
 - `src-ce/` — disposable patched worktree. `run.sh` switches it to the requested
   branch and rebuilds when branches differ.
 
-## Audio findings (verified against tracker-ce main @ b10c2db)
+## Audio (verified)
 
 The audio graph, mixer, buses, routing and transport run natively — the port's
 audio path is proven (silent-block rendering, sequencer timing, VU state).
-However **stock-demo playback does not work in tracker-ce itself** (this was
-verified on both `main` and `feature/bus`, so it is not a port bug):
+Sample playback works end-to-end when a project is loaded via **File → Open**
+(the `ProjectOpen` path, which activates instruments). The workspace
+(autosave) boot path does not activate instruments — this is the tracker's
+own autosave behavior, not a port bug. Pressing Space on a loaded demo plays
+audible audio through the host's `aplay` output.
 
-1. Sample note triggering is stubbed by Polyend:
-   `core/AudioEngine/mtAudioNoteOnHandle.cpp` has
-   `status = 1; // playMemPtr->play(instr_idx,note);` in both `noteOn` overloads.
-2. Even with that restored for host builds, workspace-loaded instruments stay
-   `isActive = 0` / `sample.length = 0` — the `WorkspaceProjectLoad` state
-   machine never reaches activation for the stock demos on the current SD.
-   (A direct `ProjectOpen` of the same demo folder was not tested; that path
-   may behave differently.)
-
-So demos load and the UI plays them correctly (transport, steps, VU), but no
-audible samples yet. Synth-engine audio additionally needs the Phase-5 native
-engines (see below); proprietary `.psyn` remain intentionally ignored.
 Set `TRK_AUDIODUMP=out.raw` to tee the exact stream (ffplay/RMS-checkable);
 this is how these findings were established.
 
