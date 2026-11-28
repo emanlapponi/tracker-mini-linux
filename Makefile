@@ -32,7 +32,7 @@ CORE_INC_DIRS := include config source synth libs libs/Audio libs/ElapsedMillis 
 CORE_CXX := -std=gnu++20 -fno-rtti -fno-exceptions -include cstdint \
 	-include $(SRC)/core/config/polyassert.h $(COMMON) $(CORE_DEFINES) \
 	$(foreach d,$(CORE_INC_DIRS),-I$(SRC)/core/$(d)) \
-	-Isrc -I$(SRC)/util/include -I$(SRC)/util/3rdparty -I$(SRC)/synth/include
+	-Isrc -I$(SRC)/util/include -I$(SRC)/util/3rdparty -I$(SRC)/synth/include -I$(SRC)/synth-plugin-sdk/include
 CORE_C   := -std=gnu11 $(COMMON) $(CORE_DEFINES) \
 	$(foreach d,$(CORE_INC_DIRS),-I$(SRC)/core/$(d)) -I$(SRC)/util/include -I$(SRC)/util/3rdparty
 
