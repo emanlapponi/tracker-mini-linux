@@ -1,0 +1,77 @@
+# tracker-mini-linux
+
+Run [tracker-ce](../tracker-ce) firmware as a native Linux/x86 program, Tracker
+Mini first — no flashing, with keyboard controls and a writable SD-card folder.
+
+This tool lives outside tracker-ce. Builds happen in an isolated git worktree
+(`src-ce/`) of the selected branch, with a small host-portability patchset
+applied there. The checked-out tracker-ce tree is not modified.
+
+## Status
+
+The firmware app boots, the FT812 display-list renderer draws the Tracker UI in
+an 800×480 X11 window, and the Mini button set is keyboard-controlled. The
+renderer was visually compared with chipemu running official firmware.
+
+| Area | State |
+|---|---|
+| Core app/UI and project loading | Real tracker-ce code |
+| File system | POSIX over `SD/`, case-insensitive lookup |
+| Display | CPU FT812 display-list renderer + X11 window |
+| Input | Mini buttons mapped to keyboard; held/repeat events supported |
+| Audio | Not connected yet; one silent block primes the firmware profiler |
+| `.psyn` / `.ptfx` | Deliberately skipped; they are ARM Thumb-2 binaries |
+
+## Usage
+
+```bash
+./run.sh                          # build + run current HEAD until window closes
+./run.sh feature/bus              # build + run a branch (committed state only)
+./run.sh feat/tape 2000           # run 2000 ticks, then exit
+./run.sh feat/tape 2000 /tmp/ui.bmp  # save screenshot and exit
+make test-eve                     # standalone renderer/font self-check
+```
+
+Close the window or press **Ctrl+Q** to exit. `SD/` is a live writable tree;
+back it up to preserve a pristine copy. The executable is 32-bit, so multilib
+libraries are required. Debug with `gdb --args ./build/tracker-mini-linux SD 0`.
+
+### Keyboard map
+
+| Keys | Mini control |
+|---|---|
+| Arrows | Up/Down/Left/Right |
+| Enter | Middle |
+| Esc / Tab | Menu |
+| Shift | Shift |
+| Space / R | Play / Rec |
+| C / I / Backspace or Delete | Copy / Insert / Delete |
+| F1–F4 | Fn1–Fn4 |
+| F5–F9 | Params / Performance / File / Config / Master |
+| Q / W / E / F / G / N / M / V / B / P | Sample Load / Play / Edit / Rec / Song / Note / Instrument / Volume / FX / Pattern |
+| 1–8 | Note buttons |
+| `=` / `-`, `]` / `[` | +1 / −1, +10 / −10 |
+
+## Layout
+
+- `Makefile` — host build and renderer self-check. `-m32 -malign-double` is
+  required to preserve tracker-ce's serialized struct layouts.
+- `patches/portability.patch` — host-only guards/fallbacks and a few compile
+  fixes applied to the isolated worktree; firmware builds remain ARM paths.
+- `src/` — Linux platform, POSIX file system, X11 input/window, FT812 renderer.
+- `src-ce/` — disposable patched worktree. `run.sh` switches it to the requested
+  branch and rebuilds when branches differ.
+
+## Remaining work
+
+1. Audio callback to firmware 128-frame blocks, plus host input for recording.
+2. Harden file/project workflow parity with targeted tests.
+3. Polish less-used renderer paths (ROM-font approximation, JPEG art, snapshots).
+
+Proprietary synth/effect plugins are intentionally out of scope.
+
+## Why not the chip emulator?
+
+The closed community emulator boots official firmware, but CE builds hang in
+the IMX eDMA LPSPI display-upload path (`SpiBus::isWriteDone`). It has no source
+to fix that, so this native port is the development path.

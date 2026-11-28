@@ -1,0 +1,21 @@
+build/obj/synth/source/fx/ModulationFx.o: \
+ /home/eman/github.com/emanlapponi/tracker-mini-linux/src-ce/synth/source/fx/ModulationFx.cpp \
+ /home/eman/github.com/emanlapponi/tracker-mini-linux/src-ce/synth/include/PolyDSP/fx/ModulationFx.h \
+ /home/eman/github.com/emanlapponi/tracker-mini-linux/src-ce/synth/include/PolyDSP/Core.h \
+ /home/eman/github.com/emanlapponi/tracker-mini-linux/src-ce/synth/include/PolyDSP/config.h \
+ /home/eman/github.com/emanlapponi/tracker-mini-linux/src-ce/synth/../util/3rdparty/boost/predef/architecture/arm.h \
+ /home/eman/github.com/emanlapponi/tracker-mini-linux/src-ce/synth/../util/3rdparty/boost/predef/version_number.h \
+ /home/eman/github.com/emanlapponi/tracker-mini-linux/src-ce/synth/../util/3rdparty/boost/predef/make.h \
+ /home/eman/github.com/emanlapponi/tracker-mini-linux/src-ce/synth/../util/3rdparty/boost/predef/detail/test.h \
+ /home/eman/github.com/emanlapponi/tracker-mini-linux/src-ce/synth/../util/3rdparty/boost/predef/architecture/x86.h \
+ /home/eman/github.com/emanlapponi/tracker-mini-linux/src-ce/synth/../util/3rdparty/boost/predef/architecture/x86/32.h \
+ /home/eman/github.com/emanlapponi/tracker-mini-linux/src-ce/synth/../util/3rdparty/boost/predef/architecture/x86/64.h \
+ /home/eman/github.com/emanlapponi/tracker-mini-linux/src-ce/synth/include/PolyDSP/filters/BiquadFilter.h \
+ /home/eman/github.com/emanlapponi/tracker-mini-linux/src-ce/synth/include/PolyDSP/modulators/SimpleLFO.h \
+ /home/eman/github.com/emanlapponi/tracker-mini-linux/src-ce/synth/include/PolyDSP/misc/Noise.h \
+ /home/eman/github.com/emanlapponi/tracker-mini-linux/src-ce/synth/../util/include/PolyUtil/ExternalClockTempoMeasure.h \
+ /home/eman/github.com/emanlapponi/tracker-mini-linux/src-ce/synth/../util/include/PolyUtil/misc.h \
+ /home/eman/github.com/emanlapponi/tracker-mini-linux/src-ce/synth/../util/3rdparty/tiny/optional.h \
+ /home/eman/github.com/emanlapponi/tracker-mini-linux/src-ce/synth/../util/include/PolyUtil/math.h \
+ /home/eman/github.com/emanlapponi/tracker-mini-linux/src-ce/synth/../util/3rdparty/enum_util.h \
+ /home/eman/github.com/emanlapponi/tracker-mini-linux/src-ce/synth/source/misc/DelayLine.h

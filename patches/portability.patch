@@ -1,0 +1,418 @@
+diff --git a/core/config/config.h b/core/config/config.h
+index 3c9bc56..0c3aebd 100644
+--- a/core/config/config.h
++++ b/core/config/config.h
+@@ -1,13 +1,25 @@
+ #ifndef CONFIG_CONFIG_H_
+ #define CONFIG_CONFIG_H_
+ 
++#if defined(__arm__)
+ #define DISABLE_GLOBAL_INTERRUPTS() __asm__ volatile("CPSID i" ::: "memory")
+ #define ENABLE_GLOBAL_INTERRUPTS()  __asm__ volatile("CPSIE i" ::: "memory")
++#else
++#define DISABLE_GLOBAL_INTERRUPTS() ((void)0)
++#define ENABLE_GLOBAL_INTERRUPTS()  ((void)0)
++#endif
+ 
++#if defined(__arm__)
+ #define DMAMEM            __attribute__((section(".dmabuffers"), used))
+ #define AUDIO_CORE_FLASH  __attribute__((section(".audio_flash_functions"), used))
+ #define AUDIO_CORE_RAM    __attribute__((section(".audio_ram_functions"), used))
+ #define OCRAM_BSS_SECTION __attribute__((section(".bss.$RAM3"), used))
++#else
++#define DMAMEM
++#define AUDIO_CORE_FLASH
++#define AUDIO_CORE_RAM
++#define OCRAM_BSS_SECTION
++#endif
+ 
+ static constexpr int kMaxFilesListLength = 256;
+ static constexpr int kMaxFilePathLen = 255;
+diff --git a/core/effector/ptfx_loader.cpp b/core/effector/ptfx_loader.cpp
+index 088a3dd..abb1bfc 100644
+--- a/core/effector/ptfx_loader.cpp
++++ b/core/effector/ptfx_loader.cpp
+@@ -397,7 +397,7 @@ const PtfxHostApi* PtfxLoader::getHostApi()
+     return &s_ptfxHostApi;
+ }
+ 
+-#ifdef PLATFORM_IMX
++#if defined(PLATFORM_IMX) && defined(__arm__)
+ static void cleanInvalidateDCache(void* addr, uint32_t size)
+ {
+     // SCB_BASE (0xE000ED00) + 0x270 = 0xE000EF70 (SCB->DCCIMVAC)
+@@ -418,6 +418,9 @@ static void cleanInvalidateDCache(void* addr, uint32_t size)
+ 
+ void PtfxLoader::syncInstructionCache([[maybe_unused]] void* addr, [[maybe_unused]] uint32_t size)
+ {
++#if !defined(__arm__)
++    // host build: plugins are never executed from RAM buffers, nothing to flush
++#else
+     asm volatile("dsb 0xf" ::: "memory");
+     asm volatile("isb 0xf" ::: "memory");
+ 
+@@ -451,6 +454,7 @@ void PtfxLoader::syncInstructionCache([[maybe_unused]] void* addr, [[maybe_unuse
+     asm volatile("dsb 0xf" ::: "memory");
+     asm volatile("isb 0xf" ::: "memory");
+ #endif
++#endif
+ }
+ 
+ bool PtfxLoader::readHeader(const char* filepath, PtfxHeader& outHeader)
+@@ -543,7 +547,7 @@ bool PtfxLoader::loadPlugin(const char* filepath,
+     uint8_t* codeBuf = getCodeBuffer();
+     engine.getSdPlayer()->stop();
+ 
+-#ifdef PLATFORM_IMX
++#if defined(PLATFORM_IMX) && defined(__arm__)
+     // Clean and invalidate D-Cache across the executable buffer before loading
+     cleanInvalidateDCache(codeBuf, getMaxCodeSize());
+ #endif
+diff --git a/core/effector/ptfx_manager.cpp b/core/effector/ptfx_manager.cpp
+index 7280d43..5f17ec0 100644
+--- a/core/effector/ptfx_manager.cpp
++++ b/core/effector/ptfx_manager.cpp
+@@ -86,6 +86,12 @@ const PtfxHeader& PtfxManager::getActiveHeader()
+ 
+ bool PtfxManager::loadPluginFromPath(const char* filepath, mtEffectModular& modularEffect)
+ {
++#ifdef TRACKER_LINUX
++    // host build: .ptfx plugins are ARM Thumb-2 code; native effects land in Phase 5
++    (void)filepath;
++    (void)modularEffect;
++    return false;
++#else
+     if (!filepath || filepath[0] == '\0')
+         return false;
+ 
+@@ -140,6 +146,7 @@ bool PtfxManager::loadPluginFromPath(const char* filepath, mtEffectModular& modu
+                                   processBlockFunc);
+ 
+     return true;
++#endif
+ }
+ 
+ bool PtfxManager::reloadActivePlugin(mtEffectModular& modularEffect)
+diff --git a/core/interface/sampleImporter/sampleImporter.h b/core/interface/sampleImporter/sampleImporter.h
+index 65e95b8..83b976e 100644
+--- a/core/interface/sampleImporter/sampleImporter.h
++++ b/core/interface/sampleImporter/sampleImporter.h
+@@ -6,6 +6,8 @@
+ #include "mtKeyboardManager.h"
+ #include "mtStructs.h"
+ 
++#include <optional>
++
+ //#define PREVIOUS_POSITION_LIFO	25
+ #define MAX_SELECT 48
+ 
+diff --git a/core/libs/Audio/Polyverb/util.h b/core/libs/Audio/Polyverb/util.h
+index 2168ab6..b1d1dc3 100644
+--- a/core/libs/Audio/Polyverb/util.h
++++ b/core/libs/Audio/Polyverb/util.h
+@@ -37,9 +37,17 @@
+ 
+ inline int32_t Clip16(int32_t x)
+ {
++#if defined(__arm__)
+     int32_t result;
+     __asm("ssat %0, %1, %2" : "=r"(result) : "I"(16), "r"(x));
+     return result;
++#else
++    if (x > 32767)
++        return 32767;
++    if (x < -32768)
++        return -32768;
++    return x;
++#endif
+ }
+ 
+ #define MAKE_INTEGRAL_FRACTIONAL(x)                                                                \
+diff --git a/core/libs/Audio/utility/dspinst.h b/core/libs/Audio/utility/dspinst.h
+index f2d3493..87648a8 100644
+--- a/core/libs/Audio/utility/dspinst.h
++++ b/core/libs/Audio/utility/dspinst.h
+@@ -38,7 +38,7 @@ static inline int32_t signed_saturate_rshift(int32_t val, int bits, int rshift)
+     int32_t out;
+     asm volatile("ssat %0, %1, %2, asr %3" : "=r"(out) : "I"(bits), "r"(val), "I"(rshift));
+     return out;
+-#elif defined(KINETISL)
++#elif defined(KINETISL) || !defined(__arm__)
+     int32_t out, max;
+     out = val >> rshift;
+     max = 1 << (bits - 1);
+@@ -66,8 +66,14 @@ static inline int16_t saturate16(int32_t val)
+     asm volatile("ssat %0, %1, %2" : "=r"(tmp) : "I"(16), "r"(val));
+     out = (int16_t)(tmp & 0xffff); // not sure if the & 0xffff is necessary. test.
+     return out;
+-#elif defined(KINETISL)
+-    return 0; // TODO....
++#elif defined(KINETISL) && defined(__arm__)
++    return 0; // TODO.... (KINETISL parts are ARM)
++#elif !defined(__arm__)
++    if (val > 32767)
++        return 32767;
++    if (val < -32768)
++        return -32768;
++    return (int16_t)val;
+ #endif
+ }
+ 
+@@ -80,7 +86,7 @@ static inline int32_t signed_multiply_32x16b(int32_t a, uint32_t b)
+     int32_t out;
+     asm volatile("smulwb %0, %1, %2" : "=r"(out) : "r"(a), "r"(b));
+     return out;
+-#elif defined(KINETISL)
++#elif defined(KINETISL) || !defined(__arm__)
+     return ((int64_t)a * (int16_t)(b & 0xFFFF)) >> 16;
+ #endif
+ }
+@@ -94,7 +100,7 @@ static inline int32_t signed_multiply_32x16t(int32_t a, uint32_t b)
+     int32_t out;
+     asm volatile("smulwt %0, %1, %2" : "=r"(out) : "r"(a), "r"(b));
+     return out;
+-#elif defined(KINETISL)
++#elif defined(KINETISL) || !defined(__arm__)
+     return ((int64_t)a * (int16_t)(b >> 16)) >> 16;
+ #endif
+ }
+@@ -108,7 +114,7 @@ static inline int32_t multiply_32x32_rshift32(int32_t a, int32_t b)
+     int32_t out;
+     asm volatile("smmul %0, %1, %2" : "=r"(out) : "r"(a), "r"(b));
+     return out;
+-#elif defined(KINETISL)
++#elif defined(KINETISL) || !defined(__arm__)
+     return 0; // TODO....
+ #endif
+ }
+@@ -122,8 +128,10 @@ static inline int32_t multiply_32x32_rshift32_rounded(int32_t a, int32_t b)
+     int32_t out;
+     asm volatile("smmulr %0, %1, %2" : "=r"(out) : "r"(a), "r"(b));
+     return out;
+-#elif defined(KINETISL)
+-    return 0; // TODO....
++#elif defined(KINETISL) && defined(__arm__)
++    return 0; // TODO.... (KINETISL parts are ARM)
++#elif !defined(__arm__)
++    return (int32_t)((((int64_t)a * b) + 0x8000000) >> 32);
+ #endif
+ }
+ 
+@@ -136,7 +144,7 @@ static inline int32_t multiply_accumulate_32x32_rshift32_rounded(int32_t sum, in
+     int32_t out;
+     asm volatile("smmlar %0, %2, %3, %1" : "=r"(out) : "r"(sum), "r"(a), "r"(b));
+     return out;
+-#elif defined(KINETISL)
++#elif defined(KINETISL) || !defined(__arm__)
+     return 0; // TODO....
+ #endif
+ }
+@@ -150,7 +158,7 @@ static inline int32_t multiply_subtract_32x32_rshift32_rounded(int32_t sum, int3
+     int32_t out;
+     asm volatile("smmlsr %0, %2, %3, %1" : "=r"(out) : "r"(sum), "r"(a), "r"(b));
+     return out;
+-#elif defined(KINETISL)
++#elif defined(KINETISL) || !defined(__arm__)
+     return 0; // TODO....
+ #endif
+ }
+@@ -163,7 +171,7 @@ static inline uint32_t pack_16t_16t(int32_t a, int32_t b)
+     int32_t out;
+     asm volatile("pkhtb %0, %1, %2, asr #16" : "=r"(out) : "r"(a), "r"(b));
+     return out;
+-#elif defined(KINETISL)
++#elif defined(KINETISL) || !defined(__arm__)
+     return (a & 0xFFFF0000) | ((uint32_t)b >> 16);
+ #endif
+ }
+@@ -176,7 +184,7 @@ static inline uint32_t pack_16t_16b(int32_t a, int32_t b)
+     int32_t out;
+     asm volatile("pkhtb %0, %1, %2" : "=r"(out) : "r"(a), "r"(b));
+     return out;
+-#elif defined(KINETISL)
++#elif defined(KINETISL) || !defined(__arm__)
+     return (a & 0xFFFF0000) | (b & 0x0000FFFF);
+ #endif
+ }
+@@ -189,7 +197,7 @@ static inline uint32_t pack_16b_16b(int32_t a, int32_t b)
+     int32_t out;
+     asm volatile("pkhbt %0, %1, %2, lsl #16" : "=r"(out) : "r"(b), "r"(a));
+     return out;
+-#elif defined(KINETISL)
++#elif defined(KINETISL) || !defined(__arm__)
+     return (a << 16) | (b & 0x0000FFFF);
+ #endif
+ }
+@@ -210,9 +218,17 @@ static inline uint32_t signed_add_16_and_16(uint32_t a, uint32_t b)
+   __attribute__((always_inline, unused));
+ static inline uint32_t signed_add_16_and_16(uint32_t a, uint32_t b)
+ {
++#if defined(__arm__)
+     int32_t out;
+     asm volatile("qadd16 %0, %1, %2" : "=r"(out) : "r"(a), "r"(b));
+     return out;
++#else
++    auto sat = [](int32_t v) { return v > 32767 ? 32767 : (v < -32768 ? -32768 : v); };
++    int32_t lo = sat((int16_t)(uint16_t)a + (int16_t)(uint16_t)b);
++    int32_t hi = sat((int16_t)(a >> 16) + (int16_t)(b >> 16));
++    return (uint32_t)(lo & 0xFFFF) | ((uint32_t)hi << 16);
++#endif
++
+ }
+ 
+ // computes (((a[31:16] - b[31:16]) << 16) | (a[15:0 - b[15:0]))  (saturates)
+@@ -230,9 +246,17 @@ static inline int32_t signed_halving_add_16_and_16(int32_t a, int32_t b)
+   __attribute__((always_inline, unused));
+ static inline int32_t signed_halving_add_16_and_16(int32_t a, int32_t b)
+ {
++#if defined(__arm__)
+     int32_t out;
+     asm volatile("shadd16 %0, %1, %2" : "=r"(out) : "r"(a), "r"(b));
+     return out;
++#else
++    // SHADD16: halving signed add per 16-bit lane
++    int32_t lo = ((int32_t)(int16_t)(uint16_t)a + (int16_t)(uint16_t)b) >> 1;
++    int32_t hi = ((int32_t)(int16_t)(a >> 16) + (int16_t)(b >> 16)) >> 1;
++    return (uint32_t)(lo & 0xFFFF) | ((uint32_t)hi << 16);
++#endif
++
+ }
+ 
+ // computes out = (((a[31:16]-b[31:16])/2) <<16) | ((a[15:0]-b[15:0])/2)
+@@ -296,8 +320,15 @@ static inline int32_t multiply_16tx16b_add_16bx16t(uint32_t a, uint32_t b)
+ // // computes sum += ((a[15:0] * b[15:0]) + (a[31:16] * b[31:16]))
+ static inline int64_t multiply_accumulate_16tx16t_add_16bx16b(int64_t sum, uint32_t a, uint32_t b)
+ {
++#if defined(__arm__)
+     asm volatile("smlald %Q0, %R0, %1, %2" : "+r"(sum) : "r"(a), "r"(b));
+     return sum;
++#else
++    sum += (int64_t)(int32_t)(int16_t)(uint16_t)a * (int32_t)(int16_t)(uint16_t)b;
++    sum += (int64_t)(int32_t)(int16_t)(a >> 16) * (int32_t)(int16_t)(b >> 16);
++    return sum;
++#endif
++
+ }
+ 
+ // // computes sum += ((a[15:0] * b[31:16]) + (a[31:16] * b[15:0]))
+diff --git a/core/libs/NewDisplay/arrangement.cpp b/core/libs/NewDisplay/arrangement.cpp
+index 9b58d24..3722f47 100644
+--- a/core/libs/NewDisplay/arrangement.cpp
++++ b/core/libs/NewDisplay/arrangement.cpp
+@@ -247,7 +247,9 @@ uint8_t cArrangement::memCpy(uint32_t address)
+     /*
+         if(dlOffset > 4000)
+         {
++            #if defined(__arm__)
+             __asm__ __volatile__ ("bkpt #0");
++#endif
+         }
+     */
+ 
+@@ -282,7 +284,9 @@ uint8_t cArrangement::append(uint32_t address)
+         if(ramPartSize[0] +ramPartSize[1] +ramPartSize[2] +ramPartSize[3] +ramPartSize[4] > 8000)
+         {
+         //	Serial.println("ft800 cmd overload");
++            #if defined(__arm__)
+             __asm__ __volatile__ ("bkpt #0");
++#endif
+         }
+     */
+     return 0;
+diff --git a/core/libs/NewDisplay/textBox.cpp b/core/libs/NewDisplay/textBox.cpp
+index bcec807..1a67826 100644
+--- a/core/libs/NewDisplay/textBox.cpp
++++ b/core/libs/NewDisplay/textBox.cpp
+@@ -209,7 +209,7 @@ int16_t cTextBox::getNextLineLength()
+          whiteCharCounter++)
+     {
+ 
+-        char* enter_pos = strchr(temp_pos, '\n');
++        const char* enter_pos = strchr(temp_pos, '\n');
+         bool enterNotFound = (enter_pos == nullptr);
+         enterPositionIdx =
+           last_length + (enterNotFound ? (strlen(position)) : (uint16_t)(enter_pos - temp_pos));
+@@ -217,7 +217,7 @@ int16_t cTextBox::getNextLineLength()
+         if (!enterPositionIdx)
+             return 0;
+ 
+-        char* space_pos = strchr(temp_pos, ' ');
++        const char* space_pos = strchr(temp_pos, ' ');
+         bool spaceNotFound = (space_pos == nullptr);
+         spacePositionIdx =
+           last_length + (spaceNotFound ? (strlen(position)) : (uint16_t)(space_pos - temp_pos));
+diff --git a/core/source/Profiler.cpp b/core/source/Profiler.cpp
+index 8f4f837..53ac120 100644
+--- a/core/source/Profiler.cpp
++++ b/core/source/Profiler.cpp
+@@ -59,7 +59,7 @@ size_t Profiler::freeRamBytes()
+ 
+ size_t Profiler::maxStackBytes()
+ {
+-#ifdef PLATFORM_IMX
++#if defined(PLATFORM_IMX) && defined(__arm__)
+     const uint8_t* base = (uint8_t*)&_vStackBase;
+     const uint8_t* top = (uint8_t*)&_vStackTop;
+ 
+diff --git a/synth/source/patch/PatchImpl.h b/synth/source/patch/PatchImpl.h
+index 75d7cc4..6dbfa3f 100644
+--- a/synth/source/patch/PatchImpl.h
++++ b/synth/source/patch/PatchImpl.h
+@@ -80,7 +80,7 @@ class PatchImpl final : public Patch
+     static constexpr auto kPowerCurveCoeff = 2.5f;
+     static constexpr auto kMacroDeltaThreshold = 0.1f;
+ 
+-#if defined(UNIT_TESTS) || defined(REGRESSION_TESTS) || defined(__clang__)
++#if defined(UNIT_TESTS) || defined(REGRESSION_TESTS) || defined(__clang__) || !defined(__ARM_ARCH)
+     using optional_macrovalue_short_t = std::optional<paramvalue_short_t>;
+ #else
+     using optional_macrovalue_short_t = tiny::optional<paramvalue_short_t, 32768>;
+diff --git a/synth/source/patch/PatchImpl_perf.cpp b/synth/source/patch/PatchImpl_perf.cpp
+index 8e34b98..62d6561 100644
+--- a/synth/source/patch/PatchImpl_perf.cpp
++++ b/synth/source/patch/PatchImpl_perf.cpp
+@@ -214,7 +214,10 @@ void PatchImpl::updateMacroParamValues(int paramId, tiny_optional<int> voiceId)
+ 
+ Patch::optional_paramvalue_t PatchImpl::getParamFinalValue(int paramId) const
+ {
+-    assert(paramId >= 0 && paramId < std::ssize(macroParamValues));
++    // createMetadata may be called from the PatchImpl ctor before paramValues are
++    // sized (pre-load metadata pass); return empty instead of reading OOB.
++    if (paramId < 0 || paramId >= std::ssize(macroParamValues))
++        return std::nullopt;
+ 
+     const auto& value = paramValues[paramId];
+ 
+@@ -235,7 +238,10 @@ Patch::optional_paramvalue_t PatchImpl::getParamFinalValue(int paramId) const
+ 
+ Patch::optional_paramvalue_t PatchImpl::getParamFinalValue(int paramId, int voiceIdx) const
+ {
+-    assert(paramId >= 0 && paramId < std::ssize(macroParamValues));
++    // createMetadata may be called from the PatchImpl ctor before paramValues are
++    // sized (pre-load metadata pass); return empty instead of reading OOB.
++    if (paramId < 0 || paramId >= std::ssize(macroParamValues))
++        return std::nullopt;
+ 
+     const auto& value = paramValues[paramId];
+ 
+diff --git a/synth/source/synths/PsynLoader.cpp b/synth/source/synths/PsynLoader.cpp
+index fa2d50b..48bb92d 100644
+--- a/synth/source/synths/PsynLoader.cpp
++++ b/synth/source/synths/PsynLoader.cpp
+@@ -1917,6 +1917,16 @@ void PsynLoader::scanAndRegister(FileSystem& synthsFs,
+ {
+     s_synthsFs = &synthsFs;
+ 
++#ifdef TRACKER_LINUX
++    // host build: .psyn plugins are ARM Thumb-2 relocatable images; the registry
++    // stays empty (silent fallback synths) until Phase 5 registers open engines
++    // natively.
++    (void)registry;
++    (void)largeBuffersAlloc;
++    (void)isWaveDevice;
++    return;
++#endif
++
+     if (!s_arena.isInitialized() && largeBuffersAlloc)
+     {
+         void* poolMem = largeBuffersAlloc(kArenaSize);

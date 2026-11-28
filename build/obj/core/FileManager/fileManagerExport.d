@@ -1,0 +1,37 @@
+build/obj/core/FileManager/fileManagerExport.o: \
+ /home/eman/github.com/emanlapponi/tracker-mini-linux/src-ce/core/FileManager/fileManagerExport.cpp \
+ /home/eman/github.com/emanlapponi/tracker-mini-linux/src-ce/core/config/polyassert.h \
+ /home/eman/github.com/emanlapponi/tracker-mini-linux/src-ce/core/FileManager/fileManagerDefs.h \
+ /home/eman/github.com/emanlapponi/tracker-mini-linux/src-ce/core/source/mtStructs.h \
+ /home/eman/github.com/emanlapponi/tracker-mini-linux/src-ce/core/config/config.h \
+ /home/eman/github.com/emanlapponi/tracker-mini-linux/src-ce/core/source/mtEnvelopeGenerator.h \
+ /home/eman/github.com/emanlapponi/tracker-mini-linux/src-ce/core/libs/ElapsedMillis/elapsedMillis.h \
+ /home/eman/github.com/emanlapponi/tracker-mini-linux/src-ce/core/include/Platform.h \
+ /home/eman/github.com/emanlapponi/tracker-mini-linux/src-ce/core/include/cr_section_macros.h \
+ /home/eman/github.com/emanlapponi/tracker-mini-linux/src-ce/core/Exporter/mtAudioExport.h \
+ /home/eman/github.com/emanlapponi/tracker-mini-linux/src-ce/core/libs/Audio/AudioStream.h \
+ /home/eman/github.com/emanlapponi/tracker-mini-linux/src-ce/core/source/wavHeaderReader.h \
+ /home/eman/github.com/emanlapponi/tracker-mini-linux/src-ce/core/AudioEngine/VoiceStreamManager.h \
+ /home/eman/github.com/emanlapponi/tracker-mini-linux/src-ce/core/FileManager/fileManager.h \
+ /home/eman/github.com/emanlapponi/tracker-mini-linux/src-ce/core/source/mtSequencer.h \
+ /home/eman/github.com/emanlapponi/tracker-mini-linux/src-ce/core/source/internalTickClock.h \
+ /home/eman/github.com/emanlapponi/tracker-mini-linux/src-ce/core/source/mtChordDefs.h \
+ /home/eman/github.com/emanlapponi/tracker-mini-linux/src-ce/core/source/mtMidi.h \
+ /home/eman/github.com/emanlapponi/tracker-mini-linux/src-ce/core/source/mtStructs.h \
+ /home/eman/github.com/emanlapponi/tracker-mini-linux/src-ce/core/source/scales.h \
+ /home/eman/github.com/emanlapponi/tracker-mini-linux/src-ce/core/source/util_math.h \
+ /home/eman/github.com/emanlapponi/tracker-mini-linux/src-ce/core/config/polyassert.h \
+ /home/eman/github.com/emanlapponi/tracker-mini-linux/src-ce/core/FileManager/InstrumentCopy.h \
+ /home/eman/github.com/emanlapponi/tracker-mini-linux/src-ce/core/FileManager/FileManagerOperation.h \
+ /home/eman/github.com/emanlapponi/tracker-mini-linux/src-ce/core/FileManager/InstrumentDelete.h \
+ /home/eman/github.com/emanlapponi/tracker-mini-linux/src-ce/core/FileManager/ProjectOpen.h \
+ /home/eman/github.com/emanlapponi/tracker-mini-linux/src-ce/core/FileManager/ProjectSave.h \
+ /home/eman/github.com/emanlapponi/tracker-mini-linux/src-ce/core/FileManager/RecordingSave.h \
+ /home/eman/github.com/emanlapponi/tracker-mini-linux/src-ce/core/FileManager/SampleImport.h \
+ /home/eman/github.com/emanlapponi/tracker-mini-linux/src-ce/core/FileManager/SampleMemoryReload.h \
+ /home/eman/github.com/emanlapponi/tracker-mini-linux/src-ce/core/FileManager/SampleMemorySave.h \
+ /home/eman/github.com/emanlapponi/tracker-mini-linux/src-ce/core/FileManager/WorkspaceProjectLoad.h \
+ /home/eman/github.com/emanlapponi/tracker-mini-linux/src-ce/core/FileManager/WorkspaceProjectSave.h \
+ /home/eman/github.com/emanlapponi/tracker-mini-linux/src-ce/core/FileManager/PatternsMetadata.h \
+ /home/eman/github.com/emanlapponi/tracker-mini-linux/src-ce/core/FileManager/fileTransfer.h \
+ /home/eman/github.com/emanlapponi/tracker-mini-linux/src-ce/core/FileManager/AudioDataUtilities.h
